@@ -7,4 +7,4 @@ binding = "AI"
 
 [[vectorize]]
 binding = "DOCS"
-index_name = "mld-docs"
+index_name = "docs"
