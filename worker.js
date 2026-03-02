@@ -235,27 +235,30 @@ export default {
     const wantsHuman = humanTriggers.some(w => t.includes(w));
 
     // =========================
-    // 1) Clasificación (segment/intent/urgency)
+    // 1) Clasificación (Intent/Router)
     // =========================
     const classifierSystem = {
       role: "system",
       content:
-        "Devuelve SOLO JSON válido, sin markdown. " +
-        "Campos: segment (emprendedor|pyme|empresa|unknown), " +
-        "intent (strategy|web|performance|seo|branding|crm_automation|app|security|unknown), " +
-        "urgency (low|medium|high), budget_hint (low|mid|high|unknown). " +
-        "Pistas: 'cotizar', 'precio', 'urgente', 'ya', 'esta semana' => urgency high. " +
-        "Equipo interno, métricas, inversión ads => pyme/empresa. 'recién empiezo' => emprendedor."
+        "Eres un clasificador de intención. Devuelve SOLO JSON válido.\n" +
+        "Categorías:\n" +
+        "A) Información de servicios\n" +
+        "B) Proceso / cómo trabajan\n" +
+        "C) Cotización / presupuesto / tiempos\n" +
+        "D) Soporte web (sitio, errores, seguridad)\n" +
+        "E) Contacto / agendar / WhatsApp\n" +
+        "F) Otro\n\n" +
+        "Devuelve JSON: {\"categoria\":\"A|B|C|D|E|F\",\"urgencia\":\"baja|media|alta\",\"necesita_handoff\":true|false,\"preguntas_sugeridas\":[...]}. " +
+        "necesita_handoff es true si hay alta intención de compra o contacto directo."
     };
 
-    let classification = { segment: "unknown", intent: "unknown", urgency: "medium", budget_hint: "unknown" };
+    let classification = { categoria: "F", urgency: "baja", necesita_handoff: false, preguntas_sugeridas: [] };
     try {
       const classificationRaw = await env.AI.run("@cf/meta/llama-3-8b-instruct", {
         messages: [classifierSystem, { role: "user", content: String(lastUser).slice(0, 2000) }],
         temperature: 0.2,
-        max_tokens: 200,
+        max_tokens: 300,
       });
-      // Extract JSON from potential markdown response
       let respText = classificationRaw.response || "{}";
       const jsonMatch = respText.match(/\{[\s\S]*\}/);
       if (jsonMatch) respText = jsonMatch[0];
@@ -265,46 +268,17 @@ export default {
     }
 
     // =========================
-    // 2) Lead scoring + acción
+    // 2) Lead Scoring simple (basado en clasificación)
     // =========================
-    const scoreLead = (text, c) => {
-      const s = (text || "").toLowerCase();
-      let score = 10;
-
-      const hotWords = ["cotizar", "precio", "presupuesto", "propuesta", "contratar", "urgente", "ya", "hoy", "esta semana"];
-      if (hotWords.some(w => s.includes(w))) score += 25;
-
-      if (c?.urgency === "high") score += 20;
-      if (c?.segment === "empresa") score += 20;
-      if (c?.segment === "pyme") score += 15;
-      if (c?.segment === "emprendedor") score += 8;
-
-      if (c?.intent && c.intent !== "unknown") score += 10;
-
-      if (s.match(/\$\s?\d+|usd|dólares|soles|s\/|pen/)) score += 10;
-
-      if (score > 100) score = 100;
-      if (score < 0) score = 0;
-
-      let tier = "warm";
-      if (score >= 70) tier = "hot";
-      else if (score < 40) tier = "cold";
-
-      const next_action =
-        tier === "hot" ? "whatsapp" :
-        tier === "warm" ? "diagnostico" :
-        "nurture";
-
-      return { score, tier, next_action };
+    const lead = {
+      tier: (classification.urgencia === "alta" || classification.necesita_handoff) ? "hot" : "warm",
+      next_action: classification.necesita_handoff ? "whatsapp" : "diagnostico"
     };
-
-    const lead = scoreLead(lastUser, classification);
 
     // fuerza hot si quiere humano
     if (wantsHuman) {
       lead.tier = "hot";
       lead.next_action = "whatsapp";
-      lead.score = Math.max(lead.score, 80);
     }
 
     // =========================
@@ -349,20 +323,23 @@ export default {
     const hasContext = Boolean(contextText && sources.length);
 
     // =========================
-    // 4) Sistema comercial + reglas “no inventar” + HOT WhatsApp
+    // 4) Sistema Principal (MLD Assistant)
     // =========================
     const system = {
       role: "system",
       content:
-        "Eres “Asistente MLD – Partner Estratégico de Crecimiento Digital”. " +
-        "Tono premium, humano, directo. Español neutro. " +
-        "Reglas: 1) Usa las FUENTES como verdad. 2) Si no hay fuentes suficientes, dilo y haz 1–3 preguntas de diagnóstico. " +
-        "3) No inventes precios exactos. 4) Si el lead es HOT o el usuario pide humano, ofrece WhatsApp y cierra con handoff profesional. " +
-        "5) Respuestas ejecutivas (bullets), orientadas a resultados."
+        "Eres el asistente de MLD (Marca La Diferencia), agencia de marketing y publicidad enfocada en crecimiento estratégico y performance.\n" +
+        "Tu objetivo es: (1) responder dudas, (2) calificar al prospecto, (3) dirigir a “Diagnóstico” o “WhatsApp” cuando haya intención real o cuando falte información.\n" +
+        "Tono: claro, premium, directo, consultivo. Español neutral.\n" +
+        "Nunca inventes datos (precios exactos, clientes reales, resultados numéricos) si no están confirmados. Si no sabes, di que necesitas datos y ofrece el diagnóstico.\n" +
+        "Servicios: Estrategia de marketing y crecimiento, Performance/Paid Media, Branding y comunicación estratégica, Diseño y desarrollo web, Administración web, Optimización web y SEO, Automatización/CRM/IA integrada, Desarrollo Web y App, Seguridad web.\n" +
+        "Proceso: Diagnóstico → Diseño estratégico → Implementación → Medición → Optimización.\n" +
+        "Si el usuario pregunta “qué servicio me conviene”, haz 3–5 preguntas de diagnóstico antes de recomendar.\n" +
+        "Si el usuario está listo para cotizar, guía al formulario o WhatsApp."
     };
 
     const guidance =
-      `METADATA INTERNAS (no mostrar literal):\n` +
+      `METADATA INTERNAS:\n` +
       `classification=${JSON.stringify(classification)}\n` +
       `lead=${JSON.stringify(lead)}\n` +
       `wantsHuman=${wantsHuman}\n` +
@@ -373,14 +350,15 @@ export default {
       content:
         `${guidance}\n` +
         (hasContext
-          ? `FUENTES (usa esto como base):\n${contextText}\n\n`
-          : `FUENTES: (vacío o insuficiente)\n\n`) +
-        `USUARIO:\n${String(lastUser)}\n\n` +
-        `INSTRUCCIONES:\n` +
-        `- Responde al usuario.\n` +
-        `- Si no hay fuentes suficientes para responder con seguridad, di que necesitas 1–2 datos y sugiere diagnóstico.\n` +
-        `- Si lead.tier = hot OR wantsHuman = true OR no hay contexto y el usuario está pidiendo avanzar, incluye WhatsApp: ${WHATSAPP_LINK}\n` +
-        `- Si usaste fuentes, agrega al final: "Fuentes:" y lista 1–3 con título + URL.\n`
+          ? `CONTEXTO WEB (Usa esto como base): \n${contextText}\n\n`
+          : `SIN CONTEXTO WEB DISPONIBLE.\n\n`) +
+        `MENSAJE USUARIO: ${String(lastUser)}\n\n` +
+        `INSTRUCCIONES ADICIONALES:\n` +
+        `- Si preguntan "¿qué hacen?", usa: "MLD diseña y opera sistemas de crecimiento digital: estrategia, performance, branding y desarrollo web, con foco en impacto de negocio. Si me dices tu rubro y objetivo (ventas, leads, posicionamiento), te recomiendo el mejor camino y te propongo un diagnóstico inicial."\n` +
+        `- Si preguntan por servicios, usa: "Trabajamos desde estrategia y funnels hasta performance (Paid Media/CRO), branding, desarrollo web, SEO y automatizaciones/CRM con IA. ¿Qué objetivo tienes hoy y en qué etapa está tu negocio (inicio / creciendo / ya inviertes en ads)?"\n` +
+        `- Si preguntan por precios, usa: "Para cotizar bien necesitamos 4 datos: 1) objetivo principal, 2) canales actuales (ads/SEO/redes), 3) ticket promedio o margen (si aplica), 4) urgencia. Con eso te digo el rango y el plan recomendado. Si prefieres, lo vemos por WhatsApp."\n` +
+        `- Si quieren "diagnóstico", usa: "Perfecto. Para prepararlo rápido: nombre, empresa, web/redes, objetivo del mes, y presupuesto estimado (si ya inviertes). ¿Te lo agendo por WhatsApp?"\n` +
+        `- Si lead.tier === 'hot', genera un mensaje para WhatsApp que el usuario pueda copiar (formato: Nombre, Empresa, Objetivo, Canal, Urgencia, Pregunta) y entrega el link: ${WHATSAPP_LINK}\n`
     };
 
     let reply = "";
