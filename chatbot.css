@@ -45,3 +45,117 @@
 .animate-float-up {
     animation: float-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+/* ====== CONTENEDOR GENERAL ====== */
+.chat-widget {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 9999;
+}
+
+/* ====== CAJA CHAT ====== */
+.chat-container {
+  width: min(92vw, 420px);
+  border-radius: 18px;
+  overflow: hidden;
+  background: rgba(18, 18, 18, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(10px);
+}
+
+/* Desktop: un poco más ancho y con mejor presencia */
+@media (min-width: 1024px) {
+  .chat-container {
+    width: 460px;
+  }
+  .chat-widget {
+    right: 28px;
+    bottom: 28px;
+  }
+}
+
+/* ====== HEADER ====== */
+.chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.chat-header-left {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.chat-status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: #29d366; /* verde online */
+  box-shadow: 0 0 0 3px rgba(41, 211, 102, 0.15);
+}
+
+.chat-title {
+  font-weight: 700;
+  font-size: 15px;
+  color: rgba(255, 255, 255, 0.95);
+  line-height: 1.1;
+}
+
+.chat-subtitle {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+  letter-spacing: 0.2px;
+}
+
+/* ====== MENSAJES ====== */
+.chat-body {
+  padding: 14px 14px 10px 14px;
+}
+
+.chat-bubble {
+  padding: 14px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+/* ====== QUICK ACTIONS ====== */
+.quick-actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  padding: 12px 14px 14px 14px;
+}
+
+.quick-actions button {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform .15s ease, background .15s ease, border-color .15s ease;
+}
+
+.quick-actions button:hover {
+  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+/* Desktop: 2 columnas para que no se vea "móvil" */
+@media (min-width: 1024px) {
+  .quick-actions {
+    grid-template-columns: 1fr 1fr;
+  }
+}
